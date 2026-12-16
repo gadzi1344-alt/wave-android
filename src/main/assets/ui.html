@@ -1,0 +1,93 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+:root{--bar:#1c2736;--field:#111a27;--accent:#4cc2ff}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:14px sans-serif;background:#0f1621;color:#e6eef8;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit;border:0;background:none;border-radius:12px;padding:9px 12px}button:active{transform:scale(.92)}
+.row{display:flex;gap:2px;align-items:center;flex:none}
+#tabs{display:flex;overflow-x:auto;height:40px;padding:4px 6px 0;gap:2px}
+.tab{display:flex;align-items:center;flex:0 0 150px;border-radius:12px 12px 0 0;padding-left:12px;animation:in .2s}
+.tab.on{background:var(--bar)}.tab span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nav{background:var(--bar);height:52px;padding:0 4px}#address{flex:1;min-width:0;background:var(--field);border-radius:20px}
+#nav button{padding:9px;font-size:18px}
+#load{height:2px;background:var(--accent);width:0;flex:none;transition:width .2s}
+#main{flex:1;overflow:auto;padding:24px 16px;text-align:center}
+#clock{font-size:clamp(56px,14vw,110px);font-weight:200;margin-top:6vh}
+#q{width:min(600px,100%);background:var(--field);padding:15px 22px;border-radius:28px;margin:18px 0}
+#dial{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;max-width:640px;margin:auto}
+.tile{width:74px;font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tile b{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 6px;border-radius:50%;background:var(--field);font-size:20px}
+.page{max-width:600px;margin:auto;text-align:left;animation:in .25s}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #fff2;padding:8px 0;overflow-wrap:anywhere}
+.item select,.btn{background:var(--field)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+[hidden]{display:none!important}
+</style></head><body>
+<div class="row" id="tabs"></div>
+<div class="row" id="nav"><button id="back">←</button><button id="fwd">→</button><button id="rel">⟳</button>
+<input id="address" placeholder="Поиск или адрес" enterkeyhint="go"><button id="plus">＋</button><button id="star">☆</button><button id="menu">⋮</button></div>
+<div id="load"></div><div id="main"></div>
+<script>
+const $=i=>document.getElementById(i);
+const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}},save=(k,v)=>localStorage[k]=JSON.stringify(v);
+const engines={Google:'https://www.google.com/search?q=',DuckDuckGo:'https://duckduckgo.com/?q=','Яндекс':'https://yandex.ru/search/?text='};
+const cfg=load('cfg',{engine:'Google',accent:'#4cc2ff',bg:'#0f1621'});
+let dial=load('dial',[]),marks=load('marks',[]),hist=load('hist',[]),tabs=[],cur,next=1,view='';
+const el=(t,text,f,c)=>{const e=document.createElement(t);e.textContent=text;if(f)e.onclick=f;if(c)e.className=c;return e};
+const toUrl=s=>/^https?:\/\//i.test(s)?s:/^[^\s\/]+\.[^\s\/]{2,}(\/\S*)?$/.test(s)?'https://'+s:engines[cfg.engine]+encodeURIComponent(s);
+function draw(){
+ document.documentElement.style.setProperty('--accent',cfg.accent);document.body.style.background=cfg.bg;
+ $('tabs').replaceChildren(...tabs.map(t=>{const d=el('div','',()=>{cur=t;view='';draw()},'tab'+(t===cur?' on':''));d.append(el('span',t.title||'Новая вкладка'),el('button','×',e=>{e.stopPropagation();close(t)}));return d}));
+ if(document.activeElement!==$('address'))$('address').value=cur.url;
+ $('star').textContent=marks.some(m=>m[1]===cur.url)?'★':'☆';
+ const home=view||!cur.url;$('main').hidden=!home;
+ app.show(cur.id,home?0:94);
+ save('session',tabs.map(t=>t.url).filter(Boolean));
+ if(home)page();
+}
+function tile(letter,name,f){const b=el('button','',f,'tile');b.append(el('b',letter),name);return b}
+function page(){
+ const m=$('main'),p=el('div','',null,'page');m.replaceChildren();
+ const item=(name,...nodes)=>{const d=el('div','',null,'item');d.append(el('span',name),...nodes);p.append(d)};
+ const select=(name,key,list)=>{const s=el('select','');for(const [v,n] of list)s.add(new Option(n,v));s.value=cfg[key];s.onchange=()=>{cfg[key]=s.value;save('cfg',cfg);draw()};item(name,s)};
+ if(!view){
+  const c=el('div',new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}));c.id='clock';
+  const q=el('input','');q.id='q';q.placeholder='Искать в '+cfg.engine;q.enterKeyHint='search';q.onkeydown=e=>e.key==='Enter'&&q.value.trim()&&go(toUrl(q.value.trim()));
+  const d=el('div','');d.id='dial';
+  d.append(...dial.map(([n,u],i)=>{const t=tile(n[0].toUpperCase(),n,()=>go(u));t.oncontextmenu=e=>{e.preventDefault();if(confirm('Удалить «'+n+'»?')){dial.splice(i,1);save('dial',dial);draw()}};return t}),
+   tile('+','Добавить',()=>{view='add';draw()}));
+  m.append(c,q,d);return;
+ }
+ p.append(el('button','✕ Закрыть',()=>{view='';draw()},'btn'));m.append(p);
+ if(view==='menu'){
+  for(const [n,v] of [['Закладки','marks'],['История','hist'],['Настройки','set']])item(n,el('button','Открыть',()=>{view=v;draw()},'btn'));
+  item('Загрузки',el('button','Открыть',()=>app.action(0,'downloads'),'btn'));
+ }
+ if(view==='set'){
+  select('Поисковик','engine',Object.keys(engines).map(x=>[x,x]));
+  select('Цвет','accent',[['#4cc2ff','Голубой'],['#8b7cff','Фиолетовый'],['#ff6b9a','Розовый'],['#2ed573','Зелёный']]);
+  select('Фон','bg',[['#0f1621','Океан'],['#000000','Чёрный'],['linear-gradient(135deg,#42275a,#c06c84)','Закат'],['linear-gradient(135deg,#0b132b,#1c7c74)','Сияние']]);
+ }
+ if(view==='add'){
+  const add=(n,u)=>{dial.push([n,u]);save('dial',dial);view='';draw()};
+  for(const [n,u] of [['Telegram','https://web.telegram.org'],['YouTube','https://youtube.com']])item(n,el('button','Добавить',()=>add(n,u),'btn'));
+  const i=el('input','',null,'btn');i.placeholder='Свой адрес';item('Другой',i,el('button','OK',()=>i.value.trim()&&add(i.value.trim().replace(/^https?:\/\//,''),toUrl(i.value.trim())),'btn'));
+ }
+ if(view==='marks')marks.forEach(([n,u])=>item(n,el('button','Открыть',()=>go(u),'btn')));
+ if(view==='hist'){item('',el('button','Очистить',()=>{hist=[];save('hist',hist);draw()},'btn'));hist.forEach(u=>item(u,el('button','Открыть',()=>go(u),'btn')))}
+}
+function go(u){view='';cur.url=u;app.load(cur.id,u);draw()}
+function add(u){cur={id:next++,url:'',title:''};tabs.push(cur);view='';u?go(u):draw()}
+function close(t){const i=tabs.indexOf(t);tabs.splice(i,1);app.action(t.id,'close');if(!tabs.length)return add();if(t===cur)cur=tabs[Math.max(0,i-1)];draw()}
+function openUrl(u){add(u)}
+function visited(id,u){const t=tabs.find(x=>x.id===id);if(!t)return;t.url=u;if(hist[0]!==u){hist.unshift(u);hist.length=Math.min(hist.length,200);save('hist',hist)}if(t===cur&&!view)draw()}
+function titled(id,n){const t=tabs.find(x=>x.id===id);if(t){t.title=n;draw()}}
+function progress(id,p){if(id===cur.id)$('load').style.width=p<100?p+'%':'0'}
+function goBack(can){if(view){view='';draw()}else if(cur.url&&can)app.action(cur.id,'back');else if(tabs.length>1)close(cur);else app.action(0,'exit')}
+$('address').onfocus=e=>e.target.select();
+$('address').onkeydown=e=>{const s=e.target.value.trim();if(e.key==='Enter'&&s){e.target.blur();go(toUrl(s))}};
+$('back').onclick=()=>app.action(cur.id,'back');$('fwd').onclick=()=>app.action(cur.id,'forward');$('rel').onclick=()=>app.action(cur.id,'reload');
+$('plus').onclick=()=>add();$('menu').onclick=()=>{view=view?'':'menu';draw()};
+$('star').onclick=()=>{if(!cur.url)return;const i=marks.findIndex(m=>m[1]===cur.url);i<0?marks.unshift([cur.title||cur.url,cur.url]):marks.splice(i,1);save('marks',marks);draw()};
+const old=load('session',[]);add();old.forEach(add);
+</script></body></html>
